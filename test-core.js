@@ -15,7 +15,7 @@ assert.strictEqual(Math.round(MC.freq(60, 8)), 523);
 
 // Melody properties across many sessions
 const stats = { mono: 0, total: 0, ends: {}, ints: {} };
-for (const len of [4, 5, 6]) {
+for (const len of [2, 3, 4, 5, 6]) {
   for (let s = 0; s < 400; s++) {
     const tunes = MC.session(s, 10, len);
     assert.strictEqual(tunes.length, 10);
@@ -42,4 +42,6 @@ console.log('sample session 6:', MC.session(2026, 5, 6).map((t) => t.key + ':' +
 assert.deepStrictEqual(MC.score([1, 7, 6, 2], [1, 7, 6, 2], 1, 1).points, 9);
 assert.deepStrictEqual(MC.score([1, 7, 5, 2], [1, 7, 6, 2], 2, 1).points, 4);
 assert.ok(MC.score([1, 7, 6, 2], [1, 7, 6, 2], 3, 1).perfect);
+console.log('sample session 2:', MC.session(7, 10, 2).map((t) => t.notes.join('')).join(' '));
+console.log('sample session 3:', MC.session(7, 10, 3).map((t) => t.notes.join('')).join(' '));
 console.log('all core tests passed');

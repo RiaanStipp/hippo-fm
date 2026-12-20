@@ -70,8 +70,12 @@ h1{font-size:34px;line-height:1.05;margin:4px 0 2px;font-weight:800}
 .set{display:flex;justify-content:space-between;align-items:center;gap:12px;min-height:48px}
 .set+.set{border-top:1px solid #4A4479}
 .seg{display:flex;background:var(--deep);border-radius:12px;padding:3px}
-.seg button{border:none;background:transparent;min-width:44px;height:38px;border-radius:9px;font-weight:700;color:var(--muted)}
+.seg button{border:none;background:transparent;min-width:40px;height:38px;border-radius:9px;font-weight:700;color:var(--muted)}
 .seg button[aria-pressed=true]{background:var(--accent);color:var(--bg)}
+.set.inst{flex-direction:column;align-items:stretch;gap:8px;padding:10px 0}
+.chips{display:flex;flex-wrap:wrap;gap:6px}
+.chips button{border:2px solid var(--line);background:transparent;color:var(--cream);height:40px;padding:0 14px;border-radius:20px;font-weight:700;font-size:14px}
+.chips button[aria-pressed=true]{background:var(--accent);border-color:var(--accent);color:var(--bg)}
 .toggle{width:56px;height:32px;border-radius:16px;border:none;background:var(--deep);position:relative}
 .toggle::after{content:"";position:absolute;top:4px;left:4px;width:24px;height:24px;border-radius:12px;background:var(--muted);transition:left .15s}
 .toggle[aria-pressed=true]{background:var(--accent)}
@@ -156,7 +160,7 @@ h1{font-size:34px;line-height:1.05;margin:4px 0 2px;font-weight:800}
   <section id="home" class="stack" style="display:flex;flex-direction:column;gap:10px">
     <div>
       <h1>Hear it. Number it.</h1>
-      <p class="lead">Ten short tunes. Type each one back as scale numbers.</p>
+      <p class="lead">Ten short tunes. Type each one back as scale numbers. Start with 2 or 3 notes if you're new.</p>
     </div>
     <div class="card">
       <ol class="steps">
@@ -168,8 +172,11 @@ h1{font-size:34px;line-height:1.05;margin:4px 0 2px;font-weight:800}
     <div class="card" style="padding-block:4px">
       <div class="set"><span>Notes per tune</span>
         <div class="seg" role="group" aria-label="Notes per tune" id="lenSeg">
-          <button type="button" data-len="4">4</button><button type="button" data-len="5">5</button><button type="button" data-len="6">6</button>
+          <button type="button" data-len="2">2</button><button type="button" data-len="3">3</button><button type="button" data-len="4">4</button><button type="button" data-len="5">5</button><button type="button" data-len="6">6</button>
         </div>
+      </div>
+      <div class="set inst"><span id="instLbl">Instrument</span>
+        <div class="chips" role="group" aria-labelledby="instLbl" id="instSeg"></div>
       </div>
       <div class="set"><span id="crackleLbl">Vinyl crackle</span><button type="button" class="toggle" id="crackle" aria-labelledby="crackleLbl"></button></div>
     </div>
@@ -229,6 +236,7 @@ h1{font-size:34px;line-height:1.05;margin:4px 0 2px;font-weight:800}
   const store = (() => { try { return JSON.parse(localStorage.getItem(STORE)) || {}; } catch (e) { return {}; } })();
   const save = () => { try { localStorage.setItem(STORE, JSON.stringify(store)); } catch (e) {} };
   if (!store.len) store.len = 4;
+  if (!store.inst) store.inst = 'piano';
   if (store.crackle === undefined) store.crackle = true;
   if (!store.best) store.best = {};
 
@@ -278,6 +286,65 @@ h1{font-size:34px;line-height:1.05;margin:4px 0 2px;font-weight:800}
     bp.type = 'bandpass'; bp.frequency.value = Math.min(4000, f * 4); bp.Q.value = 1.2; hg.gain.value = 0.08;
     s.buffer = b; s.connect(bp); bp.connect(hg); hg.connect(g); s.start(at);
   }
+  // Mallet / bell voices: a few sine partials with their own decay times.
+  function mallet(f, at, dur, vol, parts, attack) {
+    const c = ctx, g = c.createGain();
+    g.gain.value = vol; g.connect(out);
+    for (const [ratio, amp, tau] of parts) {
+      if (f * ratio > 16000) continue;
+      const o = c.createOscillator(), pg = c.createGain();
+      o.type = 'sine'; o.frequency.value = f * ratio;
+      pg.gain.setValueAtTime(0, at);
+      pg.gain.linearRampToValueAtTime(amp, at + attack);
+      pg.gain.setTargetAtTime(0, at + attack, tau);
+      pg.gain.setTargetAtTime(0, at + Math.max(dur, tau * 3), 0.05);
+      o.connect(pg); pg.connect(g); o.start(at); o.stop(at + Math.max(dur, tau * 3) + 0.4);
+    }
+    // soft mallet click
+    const n = Math.floor(c.sampleRate * 0.012), b = c.createBuffer(1, n, c.sampleRate), d = b.getChannelData(0);
+    for (let i = 0; i < n; i++) d[i] = (Math.random() * 2 - 1) * (1 - i / n);
+    const s = c.createBufferSource(), bp = c.createBiquadFilter(), hg = c.createGain();
+    bp.type = 'bandpass'; bp.frequency.value = Math.min(6000, f * 3); hg.gain.value = 0.05;
+    s.buffer = b; s.connect(bp); bp.connect(hg); hg.connect(g); s.start(at);
+  }
+  // Plucked string: Karplus-Strong, rendered into a buffer per note.
+  const ksCache = {};
+  function guitar(f, at, dur, vol) {
+    const c = ctx, key = Math.round(f * 10);
+    let buf = ksCache[key];
+    if (!buf) {
+      const sr = c.sampleRate, len = Math.floor(sr * 1.6), N = Math.max(2, Math.round(sr / f));
+      buf = c.createBuffer(1, len, sr);
+      const d = buf.getChannelData(0), ring = new Float32Array(N);
+      let last = 0;
+      for (let i = 0; i < N; i++) { last = last * 0.5 + (Math.random() * 2 - 1) * 0.5; ring[i] = last; } // slightly dark pluck
+      for (let i = 0, p = 0; i < len; i++) {
+        const nxt = (p + 1) % N, v = ring[p];
+        d[i] = v;
+        ring[p] = 0.996 * 0.5 * (v + ring[nxt]);
+        p = nxt;
+      }
+      ksCache[key] = buf;
+    }
+    const s = c.createBufferSource(), g = c.createGain(), lp = c.createBiquadFilter();
+    lp.type = 'lowpass'; lp.frequency.value = Math.min(5000, f * 8);
+    g.gain.setValueAtTime(vol * 1.6, at);
+    g.gain.setTargetAtTime(0, at + Math.max(dur, 0.9), 0.08);
+    s.buffer = buf; s.connect(lp); lp.connect(g); g.connect(out); s.start(at); s.stop(at + 1.6);
+  }
+  const INSTRUMENTS = {
+    piano: { name: 'Piano', play: (f, at, dur, vol) => piano(f, at, dur, vol) },
+    marimba: { name: 'Marimba', play: (f, at, dur, vol) => mallet(f, at, dur, vol * 1.3, [[1, 1, 0.38], [3.93, 0.3, 0.07], [9.2, 0.06, 0.025]], 0.004) },
+    xylophone: { name: 'Xylophone', play: (f, at, dur, vol) => mallet(f * 2, at, dur, vol * 1.1, [[1, 1, 0.16], [3.0, 0.45, 0.06], [6.1, 0.15, 0.03]], 0.002) },
+    musicbox: { name: 'Music box', play: (f, at, dur, vol) => mallet(f * 2, at, dur, vol, [[1, 1, 0.7], [2.0, 0.18, 0.3], [5.4, 0.12, 0.08]], 0.002) },
+    guitar: { name: 'Guitar', play: (f, at, dur, vol) => guitar(f, at, dur, vol) },
+  };
+  if (!INSTRUMENTS[store.inst]) store.inst = 'piano';
+  function preview(id) {
+    audio();
+    const inst = INSTRUMENTS[id], t0 = ctx.currentTime + 0.05;
+    [1, 3, 5, 8].forEach((deg, i) => inst.play(MC.freq(60, deg), t0 + i * 0.16, 0.3, 0.34));
+  }
   function crackle(at, dur) {
     const c = ctx, n = Math.floor(c.sampleRate * dur), b = c.createBuffer(1, n, c.sampleRate), d = b.getChannelData(0);
     for (let i = 0; i < n; i++) d[i] = Math.random() < 0.0008 ? (Math.random() * 2 - 1) * 0.6 : (Math.random() * 2 - 1) * 0.006;
@@ -298,7 +365,7 @@ h1{font-size:34px;line-height:1.05;margin:4px 0 2px;font-weight:800}
     if (store.crackle) crackle(t0 - 0.4, 3);
     degrees.forEach((deg, i) => {
       const at = i * STEP;
-      if (deg) piano(MC.freq(t.rootMidi, deg), t0 + at, 0.58, 0.4);
+      if (deg) INSTRUMENTS[store.inst].play(MC.freq(t.rootMidi, deg), t0 + at, 0.58, 0.4);
       later(() => { addNote(); highlight(i); }, (0.45 + at) * 1000);
     });
     playing = true; scene();
@@ -415,6 +482,7 @@ h1{font-size:34px;line-height:1.05;margin:4px 0 2px;font-weight:800}
   function renderHome() {
     for (const b of $('lenSeg').children) b.setAttribute('aria-pressed', String(+b.dataset.len === store.len));
     $('crackle').setAttribute('aria-pressed', String(!!store.crackle));
+    for (const b of $('instSeg').children) b.setAttribute('aria-pressed', String(b.dataset.inst === store.inst));
   }
   function lineFor() {
     const r = S.result;
@@ -500,6 +568,8 @@ h1{font-size:34px;line-height:1.05;margin:4px 0 2px;font-weight:800}
   $('sameSet').addEventListener('click', () => newSession(S.seed));
   $('toHome').addEventListener('click', () => { S.screen = 'home'; scene(); render(); });
   $('lenSeg').addEventListener('click', (e) => { const b = e.target.closest('button'); if (!b) return; store.len = +b.dataset.len; save(); render(); });
+  $('instSeg').innerHTML = Object.entries(INSTRUMENTS).map(([id, x]) => `<button type="button" data-inst="${id}">${x.name}</button>`).join('');
+  $('instSeg').addEventListener('click', (e) => { const b = e.target.closest('button'); if (!b) return; store.inst = b.dataset.inst; save(); renderHome(); preview(store.inst); });
   $('crackle').addEventListener('click', () => { store.crackle = !store.crackle; save(); renderHome(); });
   addEventListener('keydown', (e) => {
     if (S.screen !== 'play' || e.ctrlKey || e.metaKey || e.altKey) return;

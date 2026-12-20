@@ -8,7 +8,7 @@ An ear-training game. Hippo plays a short tune; you type it back as scale-degree
 - 10 tunes per session, each in a random major key. Every tune starts on 1, which is filled in for you.
 - Up to 3 listens per tune: right notes score x3 on the first listen, x2 on the second, x1 on the third.
 - After checking, each note shows right or wrong; replay your answer and the real tune for free.
-- Settings: 4, 5 or 6 notes per tune, vinyl crackle on/off.
+- Settings: 2 to 6 notes per tune; instrument (piano, marimba, xylophone, music box, guitar, all synthesised in WebAudio); vinyl crackle on/off.
 
 ## Files
 - `index.html`: UI, WebAudio piano synth, game flow.

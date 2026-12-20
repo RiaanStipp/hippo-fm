@@ -60,8 +60,8 @@
     for (const n of m) counts[n] = (counts[n] || 0) + 1;
     if (Object.values(counts).some((c) => c > 2)) return false;
     if (new Set(m).size < Math.min(3, m.length)) return false;
-    // Melodies should go up AND down; allow an occasional straight run.
-    if (isMonotonic(m) && r() < 0.85) return false;
+    // Melodies of 4+ notes should go up AND down; allow an occasional straight run.
+    if (m.length >= 4 && isMonotonic(m) && r() < 0.85) return false;
     return true;
   }
 
