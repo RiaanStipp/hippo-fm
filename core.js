@@ -79,15 +79,19 @@
     return [1, 3, 2, 1, 5, 4].slice(0, len);
   }
 
-  // A session: `count` tunes, each with its own random major key.
-  function session(seed, count, len) {
-    const r = rng(seed * 7919 + len);
+  // A session: `count` tunes. keyMode 'same' keeps one random major key for the whole session
+  // (easy); 'change' gives every tune a new key (hard).
+  function session(seed, count, len, keyMode) {
+    const same = keyMode === 'same';
+    const r = rng(seed * 7919 + len + (same ? 104729 : 0));
+    const fixedRoot = same ? 55 + Math.floor(r() * 12) : 0;
     const tunes = [];
     const seen = new Set();
     let lastKey = -1;
     while (tunes.length < count) {
       let rootMidi;
-      do { rootMidi = 55 + Math.floor(r() * 12); } while (rootMidi % 12 === lastKey); // G3..F#4
+      if (same) rootMidi = fixedRoot;
+      else do { rootMidi = 55 + Math.floor(r() * 12); } while (rootMidi % 12 === lastKey); // G3..F#4
       lastKey = rootMidi % 12;
       let m, guard = 0;
       do { m = melody(r, len); } while (seen.has(m.join('')) && ++guard < 20);

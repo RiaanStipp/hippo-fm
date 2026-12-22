@@ -44,4 +44,10 @@ assert.deepStrictEqual(MC.score([1, 7, 5, 2], [1, 7, 6, 2], 2, 1).points, 4);
 assert.ok(MC.score([1, 7, 6, 2], [1, 7, 6, 2], 3, 1).perfect);
 console.log('sample session 2:', MC.session(7, 10, 2).map((t) => t.notes.join('')).join(' '));
 console.log('sample session 3:', MC.session(7, 10, 3).map((t) => t.notes.join('')).join(' '));
+for (let s = 0; s < 200; s++) {
+  const t = MC.session(s, 10, 4, 'same');
+  assert.ok(t.every((x) => x.rootMidi === t[0].rootMidi), 'same key throughout');
+  assert.deepStrictEqual(t, MC.session(s, 10, 4, 'same'));
+}
+console.log('same-key sample:', MC.session(5, 10, 4, 'same').map((t) => t.key + ':' + t.notes.join('')).join('  '));
 console.log('all core tests passed');
